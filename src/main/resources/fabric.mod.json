@@ -3,9 +3,9 @@
 	"id": "chathopper",
 	"version": "${version}",
 	"name": "ChatHopper",
-	"description": "This is an example description! Tell everyone what your mod is about!",
+	"description": "A client-side lightweight mod to capture keywords into their own seperate chat tabs, featuring RegEx and patterns to locate keywords.",
 	"authors": [
-		"Me!"
+		"kamionki"
 	],
 	"contact": {
 		"homepage": "https://fabricmc.net/",
@@ -13,10 +13,10 @@
 	},
 	"license": "CC0-1.0",
 	"icon": "assets/chathopper/icon.png",
-	"environment": "*",
+	"environment": "client",
 	"entrypoints": {
-		"main": [
-			"dev.kamionki.chathopper.ChatHopper"
+		"client": [
+          "dev.kamionki.chathopper.ChatHopperClient"
 		]
 	},
 	"mixins": [

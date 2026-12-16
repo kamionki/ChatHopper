@@ -2,8 +2,7 @@
 	"required": true,
 	"package": "dev.kamionki.chathopper.mixin",
 	"compatibilityLevel": "JAVA_21",
-	"mixins": [
-		"ExampleMixin"
+	"client": [
 	],
 	"injectors": {
 		"defaultRequire": 1
