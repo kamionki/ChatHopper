@@ -6,6 +6,8 @@ import dev.kamionki.chathopper.ChatHopperClient;
 import dev.kamionki.chathopper.config.KeywordFinder;
 import dev.kamionki.chathopper.config.ModConfig;
 import dev.kamionki.chathopper.config.RouteMode;
+import dev.kamionki.chathopper.config.TabConfig;
+import dev.kamionki.chathopper.config.TabFormat;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.minecraft.client.Minecraft;
@@ -15,8 +17,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
-public final class ChatHopperCommands {
-    private ChatHopperCommands() {}
+public final class ChatHopperCommands { private ChatHopperCommands() {
+    }
 
     public static void register() {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
@@ -54,6 +56,30 @@ public final class ChatHopperCommands {
                                         ChatHopperClient.sendFeedback("Reloaded chathopper.json.");
                                         return Command.SINGLE_SUCCESS;
                                     })
+                            )
+                            .then(ClientCommandManager.literal("tab")
+                                    .then(ClientCommandManager.literal("create")
+                                            .then(ClientCommandManager.argument("name", StringArgumentType.greedyString())
+                                                    .executes(context -> {
+                                                        String name = StringArgumentType.getString(context, "name").trim();
+                                                        String id = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_]+", "_");
+                                                        if (id.isEmpty()) {
+                                                            ChatHopperClient.sendFeedback("Invalid tab name.");
+                                                            return Command.SINGLE_SUCCESS;
+                                                        }
+                                                        ModConfig cfg = ChatHopperClient.getConfig();
+                                                        if (cfg.tabs.stream().anyMatch(t -> t.id().equals(id))) {
+                                                            ChatHopperClient.sendFeedback("Tab '" + id + "' already exists!");
+                                                            return Command.SINGLE_SUCCESS;
+                                                        }
+                                                        cfg.tabs.add(new TabConfig(id, name, true, TabFormat.defaultAlerts()));
+                                                        cfg.windows.getFirst().tabIds.add(id);
+                                                        ChatHopperClient.saveAndRebuild();
+                                                        ChatHopperClient.sendFeedback("Created tab '" + name + "' (id: " + id + ").");
+                                                        return Command.SINGLE_SUCCESS;
+                                                    })
+                                            )
+                                    )
                             )
                             .then(ClientCommandManager.literal("finder")
                                     .then(ClientCommandManager.literal("add")

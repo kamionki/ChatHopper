@@ -47,6 +47,15 @@ public final class AlertSoundPlayer {
         }
     }
 
+    public void playPreview(KeywordFinder finder) {
+        SoundEvent sound = resolveSound(finder.soundId());
+        if (sound != null) {
+            Minecraft.getInstance().getSoundManager().play(
+                    SimpleSoundInstance.forUI(sound, finder.pitch(), Math.max(0.1f, finder.volume()))
+            );
+        }
+    }
+
     private static SoundEvent resolveSound(String rawSoundId) {
         Identifier parsed = Identifier.tryParse(rawSoundId);
         if (parsed != null) {
