@@ -3,10 +3,17 @@ package dev.kamionki.chathopper.command;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import dev.kamionki.chathopper.ChatHopperClient;
+import dev.kamionki.chathopper.config.KeywordFinder;
+import dev.kamionki.chathopper.config.ModConfig;
+import dev.kamionki.chathopper.config.RouteMode;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
 
 public final class ChatHopperCommands {
     private ChatHopperCommands() {}
@@ -24,11 +31,84 @@ public final class ChatHopperCommands {
                                                 if (ChatHopperClient.handleIncomingMessage(simulated)) {
                                                     Minecraft.getInstance().gui.getChat().addMessage(simulated);
                                                 }
-
-                                                ChatHopperClient.sendFeedback("Simulated incoming message.");
-
                                                 return Command.SINGLE_SUCCESS;
                                             })
+                                    )
+                            )
+                            .then(ClientCommandManager.literal("list")
+                                    .executes(context -> {
+                                        ModConfig cfg = ChatHopperClient.getConfig();
+                                        ChatHopperClient.sendFeedback("Tabs (" + cfg.tabs.size() + "), Finders (" + cfg.finders.size() + "):");
+                                        for (KeywordFinder f : cfg.finders) {
+                                            String err = ChatHopperClient.getMatcher().getValidationErrors().get(f.id());
+                                            String status = (err != null) ? " [INVALID REGEX: " + err + "]" : "";
+                                            ChatHopperClient.sendFeedback(" - " + f.id() + " -> " + f.targetTabId()
+                                                    + " (" + f.routeMode() + "): " + f.keywords() + status);
+                                        }
+                                        return Command.SINGLE_SUCCESS;
+                                    })
+                            )
+                            .then(ClientCommandManager.literal("reload")
+                                    .executes(context -> {
+                                        ChatHopperClient.reloadConfig();
+                                        ChatHopperClient.sendFeedback("Reloaded chathopper.json.");
+                                        return Command.SINGLE_SUCCESS;
+                                    })
+                            )
+                            .then(ClientCommandManager.literal("finder")
+                                    .then(ClientCommandManager.literal("add")
+                                            .then(ClientCommandManager.argument("name", StringArgumentType.word())
+                                                    .then(ClientCommandManager.argument("targetTab", StringArgumentType.word())
+                                                            .then(ClientCommandManager.argument("mode", StringArgumentType.word())
+                                                                    .then(ClientCommandManager.argument("keywords", StringArgumentType.greedyString())
+                                                                            .executes(context -> {
+                                                                                String name = StringArgumentType.getString(context, "name");
+                                                                                String targetTab = StringArgumentType.getString(context, "targetTab");
+                                                                                String modeStr = StringArgumentType.getString(context, "mode");
+                                                                                String rawKeywords = StringArgumentType.getString(context, "keywords");
+
+                                                                                RouteMode mode = "copy".equalsIgnoreCase(modeStr)
+                                                                                        ? RouteMode.COPY
+                                                                                        : RouteMode.MOVE;
+
+                                                                                List<String> keywords = Arrays.stream(rawKeywords.split(","))
+                                                                                        .map(String::trim)
+                                                                                        .filter(s -> !s.isEmpty())
+                                                                                        .toList();
+
+                                                                                if (keywords.isEmpty()) {
+                                                                                    ChatHopperClient.sendFeedback("Provide at least one keyword!");
+                                                                                    return Command.SINGLE_SUCCESS;
+                                                                                }
+
+                                                                                String id = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_]+", "_");
+                                                                                ModConfig cfg = ChatHopperClient.getConfig();
+                                                                                cfg.finders.removeIf(f -> f.id().equals(id));
+                                                                                cfg.finders.add(KeywordFinder.simple(id, name, keywords, targetTab, mode));
+                                                                                ChatHopperClient.saveAndRebuild();
+
+                                                                                ChatHopperClient.sendFeedback("Saved finder '" + name + "' with keywords " + keywords);
+                                                                                return Command.SINGLE_SUCCESS;
+                                                                            })
+                                                                    )
+                                                            )
+                                                    )
+                                            )
+                                    )
+                                    .then(ClientCommandManager.literal("remove")
+                                            .then(ClientCommandManager.argument("id", StringArgumentType.word())
+                                                    .executes(context -> {
+                                                        String id = StringArgumentType.getString(context, "id");
+                                                        boolean removed = ChatHopperClient.getConfig().finders.removeIf(f -> f.id().equals(id));
+                                                        if (removed) {
+                                                            ChatHopperClient.saveAndRebuild();
+                                                            ChatHopperClient.sendFeedback("Removed finder '" + id + "'.");
+                                                        } else {
+                                                            ChatHopperClient.sendFeedback("No finder found with id '" + id + "'.");
+                                                        }
+                                                        return Command.SINGLE_SUCCESS;
+                                                    })
+                                            )
                                     )
                             )
             );
