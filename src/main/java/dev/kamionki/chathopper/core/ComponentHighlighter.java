@@ -60,6 +60,13 @@ public final class ComponentHighlighter {
                     runEnd++;
                 }
 
+                // Never split a UTF-16 surrogate pair across two styled slices
+                if (runEnd < segLen
+                        && Character.isHighSurrogate(segment.charAt(runEnd - 1))
+                        && Character.isLowSurrogate(segment.charAt(runEnd))) {
+                    runEnd++;
+                }
+
                 String slice = segment.substring(runStart, runEnd);
                 Style appliedStyle = (currentWinner == null)
                         ? style

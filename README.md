@@ -19,6 +19,9 @@ Built purely on official Fabric APIs (**zero Mixins**, **zero external libraries
   - Ships with **`All`** and **`Alerts`** tabs out of the box; create as many custom tabs as you want (e.g., `Egg Alerts`, `Trades`, `Coords`).
   - Unread alert badges (e.g., `Egg Alerts (2)`) stay visible even while chat is closed or collapsed.
   - Click **`↗`** on any non-main tab to pop it out into its own independent floating HUD window, or **`↙`** to dock it back into the main chat bar.
+- **Full Vanilla Chat Interactivity**
+  - Hover over player names, items, or entities in **any** tab or popped-out box to see multi-line server hover cards, weapon/item lore tooltips, and pointing-hand cursor indicators (`HoverEvent`).
+  - Left-click interactive chat elements to suggest commands (e.g. `/msg Player `), run server/client commands (`/duel`, `/rtp`), copy text, or open links (`ClickEvent`), and `Shift` + Left-Click to insert player names at your cursor (`Style#getInsertion`).
 - **Move, Resize, Collapse & Reformat**
   - Open chat (`T` / `/`) to drag any window by its **`::`** header grip, resize width & height from the **gold bottom-right corner** with real-time line reflow, or collapse/expand via **`-` / `+`**.
   - Per-tab formatting controls: **Text Scale** (`0.50x`–`1.50x`), **Background Opacity**, **Line Spacing**, **Fade-Out Timer** (`0` = always visible, up to `30s`), **Max History** (`50`–`5000` messages), **Timestamps** (`[HH:mm]`), and **Tab Accent Color**.
@@ -57,6 +60,7 @@ All `/chathopper` commands are registered locally via Fabric's client command di
 
 ```text
 /chathopper test <message>                              # Simulate an incoming chat message locally
+/chathopper testrich                                    # Simulate an interactive message with hover card & click actions
 /chathopper list                                        # List configured tabs and keyword finders
 /chathopper tab create <name>                           # Create a new chat tab
 /chathopper finder add <name> <tab> <move|copy> <kws>   # Add/update a finder (comma-separated keywords)

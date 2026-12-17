@@ -1,5 +1,6 @@
 package dev.kamionki.chathopper.hud;
 
+import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import dev.kamionki.chathopper.config.ModConfig;
 import dev.kamionki.chathopper.config.TabConfig;
 import dev.kamionki.chathopper.config.WindowLayout;
@@ -12,6 +13,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.network.chat.Style;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -40,7 +42,11 @@ public final class ChatWindowManager {
     public void registerHud() {
         HudElementRegistry.replaceElement(
                 VanillaHudElements.CHAT,
-                original -> (graphics, deltaTracker) -> renderAll(graphics)
+                original -> (graphics, deltaTracker) -> {
+                    if (!(Minecraft.getInstance().screen instanceof ChatScreen)) {
+                        renderHudPass(graphics);
+                    }
+                }
         );
     }
 
@@ -75,19 +81,73 @@ public final class ChatWindowManager {
         return false;
     }
 
-    public void renderAll(GuiGraphics graphics) {
-        boolean chatOpen = Minecraft.getInstance().screen instanceof ChatScreen;
-        updateDrag(chatOpen);
+    public void renderHudPass(GuiGraphics graphics) {
+        updateDrag(false);
         for (int i = 0; i < windows.size(); i++) {
-            windows.get(i).render(graphics, router, chatOpen, i == 0);
+            windows.get(i).render(graphics, router, false, i == 0);
         }
+    }
+
+    private void renderChatScreenWindows(GuiGraphics graphics) {
+        updateDrag(true);
+        for (int i = 0; i < windows.size(); i++) {
+            windows.get(i).render(graphics, router, true, i == 0);
+        }
+    }
+
+    private void renderChatScreenHover(GuiGraphics graphics, int mouseX, int mouseY) {
+        if (draggingWindow != null) {
+            return;
+        }
+        int screenHeight = graphics.guiHeight();
+        int topHoveredIndex = findTopmostWindowAt(mouseX, mouseY, screenHeight);
+        if (topHoveredIndex < 0) {
+            return;
+        }
+
+        ChatWindow win = windows.get(topHoveredIndex);
+        if (!win.isInInteractiveBody(mouseX, mouseY, screenHeight)) {
+            return;
+        }
+
+        Style hoveredStyle = win.findStyleAt(mouseX, mouseY, router);
+        if (hoveredStyle == null) {
+            return;
+        }
+
+        Minecraft mc = Minecraft.getInstance();
+        boolean hasClickableAction = hoveredStyle.getClickEvent() != null
+                || (mc.hasShiftDown() && hoveredStyle.getInsertion() != null && !hoveredStyle.getInsertion().isEmpty());
+        if (hasClickableAction) {
+            graphics.requestCursor(CursorTypes.POINTING_HAND);
+        }
+
+        if (hoveredStyle.getHoverEvent() != null) {
+            graphics.renderComponentHoverEffect(mc.font, hoveredStyle, mouseX, mouseY);
+            graphics.renderDeferredElements();
+        }
+    }
+
+    private int findTopmostWindowAt(double mouseX, double mouseY, int screenHeight) {
+        for (int i = windows.size() - 1; i >= 0; i--) {
+            if (windows.get(i).containsPoint(mouseX, mouseY, screenHeight)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     public void registerScreenInput() {
         ScreenEvents.BEFORE_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
             if (screen instanceof ChatScreen) {
+                ScreenEvents.beforeRender(screen).register(
+                        (scr, graphics, mouseX, mouseY, delta) -> renderChatScreenWindows(graphics)
+                );
+                ScreenEvents.afterRender(screen).register(
+                        (scr, graphics, mouseX, mouseY, delta) -> renderChatScreenHover(graphics, mouseX, mouseY)
+                );
                 ScreenMouseEvents.allowMouseClick(screen).register(
-                        (scr, event) -> !onMouseClick(event.x(), event.y(), event.button())
+                        (scr, event) -> !onMouseClick(event.x(), event.y(), event.button(), event.hasShiftDown())
                 );
                 ScreenMouseEvents.allowMouseScroll(screen).register(
                         (scr, mouseX, mouseY, horiz, vert) -> !onMouseScroll(mouseX, mouseY, vert)
@@ -99,22 +159,22 @@ public final class ChatWindowManager {
         });
     }
 
-    private boolean onMouseClick(double mouseX, double mouseY, int button) {
-        for (int i = windows.size() - 1; i >= 0; i--) {
-            if (windows.get(i).handleClick(mouseX, mouseY, button, router, this, i == 0)) {
-                return true;
-            }
+    private boolean onMouseClick(double mouseX, double mouseY, int button, boolean shiftDown) {
+        int screenHeight = Minecraft.getInstance().getWindow().getGuiScaledHeight();
+        int topIdx = findTopmostWindowAt(mouseX, mouseY, screenHeight);
+        if (topIdx < 0) {
+            return false;
         }
-        return false;
+        return windows.get(topIdx).handleClick(mouseX, mouseY, button, shiftDown, router, this, topIdx == 0);
     }
 
     private boolean onMouseScroll(double mouseX, double mouseY, double verticalAmount) {
-        for (int i = windows.size() - 1; i >= 0; i--) {
-            if (windows.get(i).handleScroll(mouseX, mouseY, verticalAmount, router)) {
-                return true;
-            }
+        int screenHeight = Minecraft.getInstance().getWindow().getGuiScaledHeight();
+        int topIdx = findTopmostWindowAt(mouseX, mouseY, screenHeight);
+        if (topIdx < 0) {
+            return false;
         }
-        return false;
+        return windows.get(topIdx).handleScroll(mouseX, mouseY, verticalAmount, router);
     }
 
     public void popOutTab(String tabId) {

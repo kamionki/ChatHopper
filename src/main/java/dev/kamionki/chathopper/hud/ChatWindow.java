@@ -15,6 +15,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.ComponentRenderUtils;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.sounds.SoundEvents;
@@ -55,6 +56,35 @@ public final class ChatWindow {
             return Math.max(4, screenHeight - 40 - layout.height);
         }
         return Math.clamp(layout.y, 0, Math.max(0, screenHeight - HEADER_HEIGHT));
+    }
+
+    public boolean containsPoint(double mouseX, double mouseY, int screenHeight) {
+        int x = layout.x;
+        int y = resolveY(screenHeight);
+        int totalHeight = layout.collapsed
+                ? HEADER_HEIGHT
+                : HEADER_HEIGHT + Math.max(20, layout.height - HEADER_HEIGHT);
+        return mouseX >= x && mouseX <= x + layout.width
+                && mouseY >= y && mouseY <= y + totalHeight;
+    }
+
+    public boolean isInInteractiveBody(double mouseX, double mouseY, int screenHeight) {
+        if (layout.collapsed) {
+            return false;
+        }
+        int x = layout.x;
+        int y = resolveY(screenHeight);
+        int width = layout.width;
+        int bodyTop = y + HEADER_HEIGHT;
+        int bodyHeight = Math.max(20, layout.height - HEADER_HEIGHT);
+        int bottomY = bodyTop + bodyHeight;
+
+        if (mouseX >= x + width - 10 && mouseX <= x + width
+                && mouseY >= bottomY - 10 && mouseY <= bottomY) {
+            return false;
+        }
+        return mouseX >= x && mouseX <= x + width
+                && mouseY > bodyTop && mouseY <= bottomY;
     }
 
     public ChatTab resolveActiveTab(ChatRouter router) {
@@ -282,7 +312,7 @@ public final class ChatWindow {
             if (fmt.showTimestamps()) {
                 MutableComponent prefix = Component.literal("[" + TIME_FMT.format(msg.receivedAt()) + "] ")
                         .withStyle(ChatFormatting.DARK_GRAY);
-                toWrap = prefix.append(msg.content());
+                toWrap = Component.empty().append(prefix).append(msg.content());
             }
             for (FormattedCharSequence seq : ComponentRenderUtils.wrapComponents(toWrap, wrapWidth, font)) {
                 cachedLines.add(new WrappedLine(seq, msg.createdMs(), msg.rowTintColor()));
@@ -297,7 +327,7 @@ public final class ChatWindow {
     }
 
     public boolean handleClick(
-            double mouseX, double mouseY, int button,
+            double mouseX, double mouseY, int button, boolean shiftDown,
             ChatRouter router, ChatWindowManager manager, boolean isPrimary
     ) {
         if (button != 0) {
@@ -318,6 +348,14 @@ public final class ChatWindow {
                 && mouseY >= bottomY - 10 && mouseY <= bottomY) {
             manager.beginResize(this, mouseX, mouseY);
             return true;
+        }
+
+        // 2. Interactive chat text inside expanded message body (ClickEvent / Shift-click insertion)
+        if (!layout.collapsed
+                && mouseX >= x && mouseX <= x + width
+                && mouseY > y + HEADER_HEIGHT && mouseY <= bottomY) {
+            Style clickedStyle = findStyleAt(mouseX, mouseY, router);
+            return ChatStyleInteractions.handleStyleClick(clickedStyle, shiftDown, mc.screen);
         }
 
         // Must be inside header bar for all remaining header actions
@@ -396,6 +434,68 @@ public final class ChatWindow {
         return true;
     }
 
+    public Style findStyleAt(double mouseX, double mouseY, ChatRouter router) {
+        if (layout.collapsed) {
+            return null;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        Font font = mc.font;
+        int screenHeight = mc.getWindow().getGuiScaledHeight();
+        int x = layout.x;
+        int y = resolveY(screenHeight);
+        int width = layout.width;
+        int bodyTop = y + HEADER_HEIGHT;
+        int bodyHeight = Math.max(20, layout.height - HEADER_HEIGHT);
+
+        if (mouseX < x + 3 || mouseX > x + width || mouseY <= bodyTop || mouseY > bodyTop + bodyHeight) {
+            return null;
+        }
+
+        ChatTab activeTab = resolveActiveTab(router);
+        if (activeTab == null) {
+            return null;
+        }
+
+        TabFormat fmt = activeTab.config().format();
+        ensureCacheValid(activeTab, font, width, fmt);
+
+        float scale = fmt.textScale();
+        int lineStep = Math.max(6, Math.round((font.lineHeight + fmt.lineSpacing()) * scale));
+        int maxVisibleLines = Math.max(1, bodyHeight / lineStep);
+        int totalLines = cachedLines.size();
+        int scroll = Math.clamp(activeTab.scrollOffset(), 0, Math.max(0, totalLines - 1));
+
+        int drawY = bodyTop + bodyHeight - lineStep;
+        int drawn = 0;
+        for (int i = totalLines - 1 - scroll; i >= 0 && drawn < maxVisibleLines; i--) {
+            if (mouseY >= drawY - 1 && mouseY < drawY + lineStep - 1) {
+                int localX = (int) Math.floor((mouseX - (x + 3)) / scale);
+                return styleAtWidth(font, cachedLines.get(i).text(), localX);
+            }
+            drawY -= lineStep;
+            drawn++;
+        }
+        return null;
+    }
+
+    private static Style styleAtWidth(Font font, FormattedCharSequence line, int targetX) {
+        if (targetX < 0) {
+            return null;
+        }
+        int[] currentX = {0};
+        Style[] found = {null};
+        line.accept((index, style, codePoint) -> {
+            int charWidth = font.width((FormattedCharSequence) sink -> sink.accept(0, style, codePoint));
+            if (targetX >= currentX[0] && targetX < currentX[0] + charWidth) {
+                found[0] = style;
+                return false;
+            }
+            currentX[0] += charWidth;
+            return true;
+        });
+        return found[0];
+    }
+
     public boolean handleScroll(double mouseX, double mouseY, double verticalAmount, ChatRouter router) {
         if (layout.collapsed || verticalAmount == 0) {
             return false;
@@ -403,8 +503,9 @@ public final class ChatWindow {
         Minecraft mc = Minecraft.getInstance();
         int x = layout.x;
         int y = resolveY(mc.getWindow().getGuiScaledHeight());
+        int totalHeight = HEADER_HEIGHT + Math.max(20, layout.height - HEADER_HEIGHT);
 
-        if (mouseX < x || mouseX > x + layout.width || mouseY < y || mouseY > y + layout.height) {
+        if (mouseX < x || mouseX > x + layout.width || mouseY < y || mouseY > y + totalHeight) {
             return false;
         }
 
